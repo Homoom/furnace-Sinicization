@@ -40,25 +40,25 @@ jobs:
 
     - name: Populate missing extern submodules
       run: |
-        clone_if_empty() {
+        fetch_pinned_if_empty() {
           local dir="$1"
           local url="$2"
-          local branch="$3"
+          local sha="$3"
           if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
             rm -rf "$dir"
-            if [ -n "$branch" ]; then
-              git clone --depth 1 --branch "$branch" "$url" "$dir"
-            else
-              git clone --depth 1 "$url" "$dir"
-            fi
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" remote add origin "$url"
+            git -C "$dir" fetch --depth 1 origin "$sha"
+            git -C "$dir" checkout -q FETCH_HEAD
           fi
         }
-        clone_if_empty "extern/SDL"        "https://github.com/tildearrow/SDL.git"     "release-2.32.x"
-        clone_if_empty "extern/fmt"        "https://github.com/fmtlib/fmt.git"         ""
-        clone_if_empty "extern/adpcm"      "https://github.com/superctr/adpcm.git"     ""
-        clone_if_empty "extern/asio"       "https://github.com/tildearrow/asio-cmake.git" ""
-        clone_if_empty "extern/json"       "https://github.com/nlohmann/json.git"      ""
-        clone_if_empty "extern/YM2414-LLE" "https://github.com/nukeykt/YM2414-LLE.git" "main"
+        fetch_pinned_if_empty "extern/SDL"        "https://github.com/tildearrow/SDL.git"        "6371fd44c8a3cdfb3166b36d4798f5daeca2eeee"
+        fetch_pinned_if_empty "extern/fmt"        "https://github.com/fmtlib/fmt.git"            "e57ca2e3685b160617d3d95fcd9e789c4e06ca88"
+        fetch_pinned_if_empty "extern/adpcm"      "https://github.com/superctr/adpcm.git"        "ef7a217154badc3b99978ac481b268c8aab67bd8"
+        fetch_pinned_if_empty "extern/asio"       "https://github.com/tildearrow/asio-cmake.git" "d540a3bf2a40c406b8ef4ee392788e02f5f10175"
+        fetch_pinned_if_empty "extern/json"       "https://github.com/nlohmann/json.git"         "d10879bca8f0aa790105446075a9525b34a3f718"
+        fetch_pinned_if_empty "extern/YM2414-LLE" "https://github.com/nukeykt/YM2414-LLE.git"    "5e924ad7711ecb104b645f02d3794ca53f510ccd"
 
     - name: Set Windows arch identifiers
       id: windows-identify

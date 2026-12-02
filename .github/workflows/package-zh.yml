@@ -56,30 +56,30 @@ jobs:
 
       - name: Ensure extern submodules are populated
         run: |
-          # 如果仓库是通过压缩包上传而非 git clone --recursive 创建，自动从 .gitmodules 补齐子模块源码
-          clone_if_empty() {
+          # 如果仓库是通过压缩包上传而非 git clone --recursive 创建，自动按上游精确 commit 拉齐 6 个子模块
+          fetch_pinned_if_empty() {
             local dir="$1"
             local url="$2"
-            local branch="$3"
+            local sha="$3"
             if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
-              echo "Populating missing submodule: $dir <- $url"
+              echo "Populating missing submodule: $dir <- $url @ $sha"
               rm -rf "$dir"
-              if [ -n "$branch" ]; then
-                git clone --depth 1 --branch "$branch" "$url" "$dir"
-              else
-                git clone --depth 1 "$url" "$dir"
-              fi
+              mkdir -p "$dir"
+              git -C "$dir" init -q
+              git -C "$dir" remote add origin "$url"
+              git -C "$dir" fetch --depth 1 origin "$sha"
+              git -C "$dir" checkout -q FETCH_HEAD
             else
               echo "Submodule already present: $dir"
             fi
           }
 
-          clone_if_empty "extern/SDL"        "https://github.com/tildearrow/SDL.git"     "release-2.32.x"
-          clone_if_empty "extern/fmt"        "https://github.com/fmtlib/fmt.git"         ""
-          clone_if_empty "extern/adpcm"      "https://github.com/superctr/adpcm.git"     ""
-          clone_if_empty "extern/asio"       "https://github.com/tildearrow/asio-cmake.git" ""
-          clone_if_empty "extern/json"       "https://github.com/nlohmann/json.git"      ""
-          clone_if_empty "extern/YM2414-LLE" "https://github.com/nukeykt/YM2414-LLE.git" "main"
+          fetch_pinned_if_empty "extern/SDL"        "https://github.com/tildearrow/SDL.git"        "6371fd44c8a3cdfb3166b36d4798f5daeca2eeee"
+          fetch_pinned_if_empty "extern/fmt"        "https://github.com/fmtlib/fmt.git"            "e57ca2e3685b160617d3d95fcd9e789c4e06ca88"
+          fetch_pinned_if_empty "extern/adpcm"      "https://github.com/superctr/adpcm.git"        "ef7a217154badc3b99978ac481b268c8aab67bd8"
+          fetch_pinned_if_empty "extern/asio"       "https://github.com/tildearrow/asio-cmake.git" "d540a3bf2a40c406b8ef4ee392788e02f5f10175"
+          fetch_pinned_if_empty "extern/json"       "https://github.com/nlohmann/json.git"         "d10879bca8f0aa790105446075a9525b34a3f718"
+          fetch_pinned_if_empty "extern/YM2414-LLE" "https://github.com/nukeykt/YM2414-LLE.git"    "5e924ad7711ecb104b645f02d3794ca53f510ccd"
 
       - name: Determine build parameters & package name
         id: meta
@@ -148,8 +148,10 @@ jobs:
         run: |
           if command -v msgfmt >/dev/null 2>&1; then
             ./scripts/build-po.sh
+          elif python3 -c "import sys" >/dev/null 2>&1; then
+            python3 scripts/compile-mo.py
           else
-            python3 scripts/compile-mo.py || python scripts/compile-mo.py
+            python scripts/compile-mo.py
           fi
           ls -lh po/locale/zh/LC_MESSAGES/furnace.mo
 
@@ -255,11 +257,11 @@ jobs:
           mv bin/furnace ..
           rmdir bin
           rm -rf share/applications share/doc share/licenses share/metainfo share/mime
-          [ -d share/icons ] && mv share/icons ..
-          [ -d share/locale ] && mv share/locale ..
+          if [ -d share/icons ]; then mv share/icons ..; fi
+          if [ -d share/locale ]; then mv share/locale ..; fi
           if [ -d share/furnace ]; then
-            [ -d share/furnace/instruments ] && mv share/furnace/instruments ..
-            [ -d share/furnace/wavetables ] && mv share/furnace/wavetables ..
+            if [ -d share/furnace/instruments ]; then mv share/furnace/instruments ..; fi
+            if [ -d share/furnace/wavetables ]; then mv share/furnace/wavetables ..; fi
             rm -rf share/furnace
           fi
           rm -rf share
@@ -267,7 +269,7 @@ jobs:
           cp ../../LICENSE.GPLv2 ./LICENSE.txt
           cp ../../res/releaseReadme/stable-linux.txt ./README.txt
           cp -r ../../papers papers
-          rmdir usr
+          rm -rf usr
           if [ '${{ steps.meta.outputs.build_type }}' == 'Release' ]; then
             strip -s furnace
           fi
@@ -313,7 +315,7 @@ jobs:
 
   release:
     needs: build
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true }}
+    if: ${{ always() && !cancelled() && (startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -321,6 +323,14 @@ jobs:
         with:
           path: release_assets
           merge-multiple: true
+
+      - name: Verify release assets exist
+        run: |
+          ls -la release_assets
+          if [ -z "$(ls -A release_assets 2>/dev/null)" ]; then
+            echo "No build artifacts were produced."
+            exit 1
+          fi
 
       - name: Resolve release tag
         id: rel

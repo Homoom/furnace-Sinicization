@@ -2,17 +2,51 @@
 
 ![screenshot](papers/screenshot3.png)
 
-the biggest multi-system chiptune tracker ever made!
+基于开源项目 [tildearrow/furnace](https://github.com/tildearrow/furnace) 制作的 **简体中文完整汉化版**——目前支持声音芯片最丰富的多平台芯片音乐追踪器（Chiptune Tracker）。
 
-[mini-site](https://tildearrow.org/furnace/) | [downloads](#downloads) | [installation](#installation) | [Unix/Linux packages](#packages)
-
-[documentation/discussion/help](#quick-references) | [developer info](#developer-info)
+[下载安装包 (Releases)](https://github.com/Homoom/furnace-Sinicization/releases) | [自动构建产物 (Actions)](https://github.com/Homoom/furnace-Sinicization/actions) | [安装与使用](#安装与使用) | [GitHub 自动打包说明](#github-自动打包说明) | [English README](#furnace-chiptune-tracker)
 
 - [x] **词条全量同步与 100% 翻译**：重新扫描源码，提取并补全了 587 条新词条，完成了全部 **5,129 / 5,129** 条词条的简体中文翻译（0 条未译，0 条模糊）。
 - [x] **覆盖范围**：涵盖全部界面、芯片效果命令、乐器编辑器、滤波器/宏、系统预设、MIDI 导入、兼容性选项、导出与设置界面。
 - [x] **上游遗留问题修复**：修正了原上游翻译中的半译/误译，修复了缺失的 ImGui 控件 ID 后缀和 `c-format` 格式占位符问题。
 - [x] **默认语言优化**：首次启动即为简体中文（用户仍可在 `设置 -> 常规 -> 语言` 中切换回英文或其他语言）。
-- [x] **自动化多平台打包**：配置了 GitHub Actions 工作流，支持自动构建 Windows x64 (MSVC/MinGW)、Linux x86_64、macOS ARM64/x86_64 的 Release 压缩包。
+- [x] **自动化多平台打包**：配置了 GitHub Actions 工作流（已精确锁定 `extern/*` 上游依赖版本），支持自动构建 Windows x64 (MSVC/MinGW) `.exe`、Linux x86_64、macOS ARM64/x86_64 的 Release 压缩包。
+
+---
+
+## 下载与安装
+
+### 下载方式
+- **推荐**：前往本仓库 [Releases 页面](https://github.com/Homoom/furnace-Sinicization/releases) 下载对应系统的成品压缩包（Windows `.zip` 内含 `furnace.exe` 与中文语言包，Linux `.tar.gz`，macOS `.dmg`）。
+- **最新构建**：也可以前往 [GitHub Actions 页面](https://github.com/Homoom/furnace-Sinicization/actions) 选择最新一次成功运行的工作流，在页面底部 **Artifacts** 下载构建产物。
+
+### 安装与使用
+- **Windows**：
+  1. 将下载的 `.zip` 压缩包**完整解压**到一个独立文件夹中（请务必保留与 `furnace.exe` 同级的 `locale/`、`instruments/`、`wavetables/` 目录，否则中文语言包无法加载）。
+  2. 双击运行 `furnace.exe` 即可启动简体中文界面，可自行创建桌面快捷方式。
+- **macOS**：
+  1. 打开 `.dmg` 镜像，将 `Furnace.app` 拖入「应用程序」文件夹。
+  2. 首次打开如遇系统安全提示，请右键点击图标并选择「打开」。
+- **Linux**：
+  1. 解压 `.tar.gz` 压缩包后，保持 `furnace` 可执行文件与同级 `locale/` 目录在一起，运行 `./furnace` 即可。
+
+## GitHub 自动打包说明
+
+本仓库已配置全平台自动化构建工作流 `.github/workflows/package-zh.yml`，会自动按上游精确 commit 拉取 6 个 `extern/*` 依赖子模块、编译最新中文 `.mo` 语言包并生成 Release 安装包：
+- **网页手动触发**：进入仓库 **Actions → Package Furnace (Chinese Release) → Run workflow**，勾选 `create_release` 可自动发布 Release。
+- **推送标签自动发版**：执行 `git tag v0.6.8.1-zh && git push origin v0.6.8.1-zh`，自动构建 Windows (MSVC/MinGW) `.exe` 压缩包、Linux `.tar.gz` 与 macOS `.dmg` 并上传至 Releases。
+
+> 本项目遵循原项目开源许可证（GPLv2+ / 启用 ASIO 时为 GPLv3），版权归 tildearrow 及全体贡献者所有。
+
+---
+
+# Furnace (chiptune tracker)
+
+the biggest multi-system chiptune tracker ever made!
+
+[mini-site](https://tildearrow.org/furnace/) | [downloads](#downloads) | [installation](#installation) | [Unix/Linux packages](#packages)
+
+[documentation/discussion/help](#quick-references) | [developer info](#developer-info)
 
 ---
 ## downloads

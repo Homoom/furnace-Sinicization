@@ -1,0 +1,347 @@
+name: Package Furnace (Chinese Release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'CMake Build Type'
+        required: true
+        default: 'Release'
+        type: choice
+        options:
+          - Release
+          - RelWithDebInfo
+          - Debug
+      create_release:
+        description: '自动创建 GitHub Release 并附带安装包'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'Release 标签名（留空则自动生成，例如 v0.6.8-zh）'
+        required: false
+        default: ''
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - { name: 'Windows x64 (MSVC)', os: windows-latest, compiler: msvc, arch: x86_64 }
+          - { name: 'Windows x64 (MinGW)', os: ubuntu-24.04, compiler: mingw, arch: x86_64 }
+          - { name: 'Linux x86_64', os: ubuntu-24.04, compiler: gcc, arch: x86_64 }
+          - { name: 'macOS ARM64', os: macos-latest, compiler: clang, arch: arm64 }
+          - { name: 'macOS x86_64', os: macos-15, compiler: clang, arch: x86_64 }
+
+    name: ${{ matrix.config.name }}
+    runs-on: ${{ matrix.config.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Ensure extern submodules are populated
+        run: |
+          # 如果仓库是通过压缩包上传而非 git clone --recursive 创建，自动从 .gitmodules 补齐子模块源码
+          clone_if_empty() {
+            local dir="$1"
+            local url="$2"
+            local branch="$3"
+            if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
+              echo "Populating missing submodule: $dir <- $url"
+              rm -rf "$dir"
+              if [ -n "$branch" ]; then
+                git clone --depth 1 --branch "$branch" "$url" "$dir"
+              else
+                git clone --depth 1 "$url" "$dir"
+              fi
+            else
+              echo "Submodule already present: $dir"
+            fi
+          }
+
+          clone_if_empty "extern/SDL"        "https://github.com/tildearrow/SDL.git"     "release-2.32.x"
+          clone_if_empty "extern/fmt"        "https://github.com/fmtlib/fmt.git"         ""
+          clone_if_empty "extern/adpcm"      "https://github.com/superctr/adpcm.git"     ""
+          clone_if_empty "extern/asio"       "https://github.com/tildearrow/asio-cmake.git" ""
+          clone_if_empty "extern/json"       "https://github.com/nlohmann/json.git"      ""
+          clone_if_empty "extern/YM2414-LLE" "https://github.com/nukeykt/YM2414-LLE.git" "main"
+
+      - name: Determine build parameters & package name
+        id: meta
+        run: |
+          build_type="${{ inputs.build_type || 'Release' }}"
+          short_sha="${GITHUB_SHA:0:7}"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            ver="${GITHUB_REF#refs/tags/}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            ver="${{ inputs.release_tag }}"
+          else
+            ver="zh-${short_sha}"
+          fi
+
+          if [ '${{ matrix.config.compiler }}' == 'msvc' ]; then
+            pkg="furnace-${ver}-Windows-MSVC-${{ matrix.config.arch }}.zip"
+            artifact="furnace-${ver}-Windows-MSVC-${{ matrix.config.arch }}"
+          elif [ '${{ matrix.config.compiler }}' == 'mingw' ]; then
+            pkg="furnace-${ver}-Windows-MinGW-${{ matrix.config.arch }}.zip"
+            artifact="furnace-${ver}-Windows-MinGW-${{ matrix.config.arch }}"
+          elif [ '${{ runner.os }}' == 'macOS' ]; then
+            pkg="furnace-${ver}-macOS-${{ matrix.config.arch }}.dmg"
+            artifact="furnace-${ver}-macOS-${{ matrix.config.arch }}"
+          else
+            pkg="furnace-${ver}-Linux-${{ matrix.config.arch }}.tar.gz"
+            artifact="furnace-${ver}-Linux-${{ matrix.config.arch }}"
+          fi
+
+          cores=4
+          if [ '${{ runner.os }}' == 'macOS' ]; then
+            cores=3
+          fi
+
+          echo "build_type=${build_type}" >> "$GITHUB_OUTPUT"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "filename=${pkg}" >> "$GITHUB_OUTPUT"
+          echo "artifact=${artifact}" >> "$GITHUB_OUTPUT"
+          echo "cores=${cores}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Toolchain [Windows MSVC]
+        if: ${{ matrix.config.compiler == 'msvc' }}
+        uses: lunathir/gha-setup-vsdevenv@avoid-deprecation-warnings
+        with:
+          arch: amd64
+
+      - name: Install Dependencies [Windows MinGW]
+        if: ${{ matrix.config.compiler == 'mingw' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 mingw-w64-tools gettext zip
+
+      - name: Install Dependencies [Linux x86_64]
+        if: ${{ matrix.config.compiler == 'gcc' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libsdl2-dev \
+            libfmt-dev \
+            librtmidi-dev \
+            libsndfile1-dev \
+            zlib1g-dev \
+            libjack-jackd2-dev \
+            gettext
+
+      - name: Build Language Files (.po -> .mo)
+        run: |
+          if command -v msgfmt >/dev/null 2>&1; then
+            ./scripts/build-po.sh
+          else
+            python3 scripts/compile-mo.py || python scripts/compile-mo.py
+          fi
+          ls -lh po/locale/zh/LC_MESSAGES/furnace.mo
+
+      - name: Configure CMake
+        run: |
+          CMAKE_EXTRA_ARGS=()
+          if [ '${{ matrix.config.compiler }}' == 'msvc' ]; then
+            CMAKE_EXTRA_ARGS+=(
+              '-DCMAKE_GENERATOR_PLATFORM=x64'
+              '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW'
+            )
+            if [ '${{ steps.meta.outputs.build_type }}' == 'Debug' ]; then
+              CMAKE_EXTRA_ARGS+=('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug')
+            else
+              CMAKE_EXTRA_ARGS+=('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded')
+            fi
+          elif [ '${{ matrix.config.compiler }}' == 'mingw' ]; then
+            CMAKE_EXTRA_ARGS+=(
+              '-DCMAKE_TOOLCHAIN_FILE=scripts/Cross-MinGW-x86_64.cmake'
+              '-DCMAKE_C_FLAGS=-O2 -Wno-deprecated-declarations'
+              '-DCMAKE_CXX_FLAGS=-O2 -Wno-deprecated-declarations'
+            )
+          elif [ '${{ runner.os }}' == 'macOS' ]; then
+            if [ '${{ matrix.config.arch }}' == 'arm64' ]; then
+              CMAKE_EXTRA_ARGS+=(
+                '-DCMAKE_C_FLAGS=-O2'
+                '-DCMAKE_CXX_FLAGS=-O2'
+                '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0'
+                '-DCMAKE_OSX_ARCHITECTURES=arm64'
+                '-DMAKE_BUNDLE=ON'
+              )
+            else
+              CMAKE_EXTRA_ARGS+=(
+                '-DCMAKE_C_FLAGS=-O2 -march=core2'
+                '-DCMAKE_CXX_FLAGS=-O2 -march=core2'
+                '-DCMAKE_OSX_DEPLOYMENT_TARGET=10.13'
+                '-DCMAKE_OSX_ARCHITECTURES=x86_64'
+                '-DMAKE_BUNDLE=ON'
+              )
+            fi
+          fi
+
+          cmake \
+            -B "${PWD}/build" \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_BUILD_TYPE="${{ steps.meta.outputs.build_type }}" \
+            -DWARNINGS_ARE_ERRORS=OFF \
+            -DWITH_LOCALE=ON \
+            -DUSE_MOMO=ON \
+            -DWITH_DEMOS=OFF \
+            -DWITH_INSTRUMENTS=ON \
+            -DWITH_WAVETABLES=ON \
+            "${CMAKE_EXTRA_ARGS[@]}"
+
+      - name: Build
+        run: |
+          cmake \
+            --build "${PWD}/build" \
+            --config "${{ steps.meta.outputs.build_type }}" \
+            --parallel "${{ steps.meta.outputs.cores }}"
+
+      - name: Package [Windows]
+        if: ${{ matrix.config.compiler == 'msvc' || matrix.config.compiler == 'mingw' }}
+        run: |
+          binPath="build"
+          if [ '${{ matrix.config.compiler }}' == 'msvc' ]; then
+            binPath="build/${{ steps.meta.outputs.build_type }}"
+          fi
+
+          if [ '${{ matrix.config.compiler }}' == 'mingw' ] && [ '${{ steps.meta.outputs.build_type }}' == 'Release' ]; then
+            x86_64-w64-mingw32-strip -s "${binPath}/furnace.exe"
+          fi
+
+          stage="dist/furnace"
+          mkdir -p "${stage}"
+          cp -v LICENSE.GPLv3 "${stage}/LICENSE.txt"
+          cp -v res/releaseReadme/stable-win.txt "${stage}/README.txt"
+          cp -r po/locale "${stage}/locale"
+          cp -r instruments "${stage}/instruments"
+          cp -r wavetables "${stage}/wavetables"
+          cp -r papers "${stage}/papers"
+          cp -v "${binPath}/furnace.exe" "${stage}/"
+          if [ -e "${binPath}/furnace.pdb" ]; then
+            cp -v "${binPath}/furnace.pdb" "${stage}/"
+          fi
+          (cd "${stage}" && sha256sum furnace.exe > checksum.txt)
+
+          mkdir -p out
+          if command -v zip >/dev/null 2>&1; then
+            (cd dist && zip -r "../out/${{ steps.meta.outputs.filename }}" furnace)
+          else
+            powershell -NoProfile -Command "Compress-Archive -Path 'dist/furnace' -DestinationPath 'out/${{ steps.meta.outputs.filename }}' -Force"
+          fi
+
+      - name: Package [Linux]
+        if: ${{ matrix.config.compiler == 'gcc' }}
+        run: |
+          mkdir -p target/furnace
+          make -C "${PWD}/build" DESTDIR="${PWD}/target/furnace" install
+          pushd target/furnace
+          cp -v ../../res/logo.png .DirIcon
+          cd usr
+          mv bin/furnace ..
+          rmdir bin
+          rm -rf share/applications share/doc share/licenses share/metainfo share/mime
+          [ -d share/icons ] && mv share/icons ..
+          [ -d share/locale ] && mv share/locale ..
+          if [ -d share/furnace ]; then
+            [ -d share/furnace/instruments ] && mv share/furnace/instruments ..
+            [ -d share/furnace/wavetables ] && mv share/furnace/wavetables ..
+            rm -rf share/furnace
+          fi
+          rm -rf share
+          cd ..
+          cp ../../LICENSE.GPLv2 ./LICENSE.txt
+          cp ../../res/releaseReadme/stable-linux.txt ./README.txt
+          cp -r ../../papers papers
+          rmdir usr
+          if [ '${{ steps.meta.outputs.build_type }}' == 'Release' ]; then
+            strip -s furnace
+          fi
+          popd
+          mkdir -p out
+          tar -zcvf "out/${{ steps.meta.outputs.filename }}" -C target furnace
+
+      - name: Package [macOS]
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          pushd build
+          mkdir -p Furnace.app/Contents/Resources
+          cp -r ../po/locale Furnace.app/Contents/Resources/locale
+          cp -v ../res/icon.icns Furnace.app/Contents/Resources/Furnace.icns
+          codesign --deep -f -s - Furnace.app
+
+          mkdir -p dmg_stage
+          cp -r Furnace.app dmg_stage/Furnace.app
+          ln -s /Applications dmg_stage/Applications
+          cp -v ../LICENSE.GPLv2 dmg_stage/LICENSE.txt
+          cp -v ../res/releaseReadme/stable-mac.txt dmg_stage/README.txt
+          cp -r ../instruments dmg_stage/instruments
+          cp -r ../wavetables dmg_stage/wavetables
+          sync
+
+          retries=0
+          while ! hdiutil create -srcfolder dmg_stage -volname Furnace -format UDZO -fs HFS+ furnace.dmg; do
+            retries=$((retries+1))
+            if [ $retries -gt 5 ]; then
+              exit 1
+            fi
+            sleep 5
+          done
+          mkdir -p ../out
+          mv furnace.dmg "../out/${{ steps.meta.outputs.filename }}"
+          popd
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact }}
+          path: out/${{ steps.meta.outputs.filename }}
+
+  release:
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: rel
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            tag="${{ inputs.release_tag }}"
+          else
+            tag="v0.6.8-zh-${GITHUB_SHA:0:7}"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: "Furnace 中文汉化版 (${{ steps.rel.outputs.tag }})"
+          body: |
+            ## Furnace 简体中文完整汉化版
+            - 已完成全部界面、效果命令、乐器编辑器、系统预设与设置项的简体中文翻译。
+            - 首次启动默认简体中文（可在「设置 → 常规 → 语言」中随时切换回英文或其他语言）。
+            - 安装包已内嵌最新编译的 `locale/zh/LC_MESSAGES/furnace.mo` 及乐器/波表资源。
+          files: release_assets/*

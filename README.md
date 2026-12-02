@@ -8,6 +8,12 @@ the biggest multi-system chiptune tracker ever made!
 
 [documentation/discussion/help](#quick-references) | [developer info](#developer-info)
 
+- [x] **词条全量同步与 100% 翻译**：重新扫描源码，提取并补全了 587 条新词条，完成了全部 **5,129 / 5,129** 条词条的简体中文翻译（0 条未译，0 条模糊）。
+- [x] **覆盖范围**：涵盖全部界面、芯片效果命令、乐器编辑器、滤波器/宏、系统预设、MIDI 导入、兼容性选项、导出与设置界面。
+- [x] **上游遗留问题修复**：修正了原上游翻译中的半译/误译，修复了缺失的 ImGui 控件 ID 后缀和 `c-format` 格式占位符问题。
+- [x] **默认语言优化**：首次启动即为简体中文（用户仍可在 `设置 -> 常规 -> 语言` 中切换回英文或其他语言）。
+- [x] **自动化多平台打包**：配置了 GitHub Actions 工作流，支持自动构建 Windows x64 (MSVC/MinGW)、Linux x86_64、macOS ARM64/x86_64 的 Release 压缩包。
+
 ---
 ## downloads
 
